@@ -23,6 +23,43 @@ export function pickLang(th: string, en: string, lang: Lang): string {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.10.0',
+    title: 'AI ทำงานเป็นหนึ่งเดียวกับ terminal และเลือกโมเดลจากแพ็กของคุณได้หลากหลายขึ้น',
+    titleEn: 'The AI works right inside your terminal, with more models from your own plan',
+    items: [
+      {
+        icon: '🖥️',
+        text: 'คำสั่งที่ AI รันและผลลัพธ์ขึ้นในจอ terminal ให้เห็นไปพร้อมกัน · ในแชทแต่ละคำสั่งเป็นการ์ดเรียงตามลำดับจริง บอกสถานะ exit code และเวลา กดวางลง terminal ได้',
+        textEn:
+          'Commands the AI runs now show up in your terminal with their output · in the chat each command is a card, in the order it ran, with its status, exit code and time, and a button to insert it into the terminal'
+      },
+      {
+        icon: '⌨️',
+        text: 'สลับระหว่าง terminal กับช่องแชทด้วย ⌘L (Windows/Linux: Ctrl+Shift+L)',
+        textEn:
+          'Jump between the terminal and the chat box with ⌘L (Windows/Linux: Ctrl+Shift+L)'
+      },
+      {
+        icon: '🎟️',
+        text: 'ใช้แพ็ก Claude และ ChatGPT ได้ลื่นขึ้น — รายชื่อโมเดลดึงสดจาก CLI ในเครื่อง มีรุ่นใหม่ให้เลือกเองโดยไม่ต้องรออัปเดตแอป และรวม provider กับโมเดลไว้ในเมนูเดียว',
+        textEn:
+          'Claude and ChatGPT plans work better — the model list comes live from the CLI on your machine, so new models appear without an app update, and provider and model share one menu'
+      },
+      {
+        icon: '🛡️',
+        text: 'กดหยุดหรือปิด tab แล้วคำสั่งบน server หยุดจริง · ถ้าเข้าโฟลเดอร์เดิมไม่ได้จะไม่รันคำสั่งผิดที่ · ตรวจจับคำสั่งลบอันตรายได้ครบขึ้น รวมถึงคำสั่งใน runbook',
+        textEn:
+          'Stopping the AI or closing the tab now really stops the command on the server · commands no longer run in the wrong place when the folder is gone · dangerous deletes are caught more reliably, including inside runbooks'
+      },
+      {
+        icon: '🐛',
+        text: 'แก้การแสดงผล: prompt ซ้ำตอนเปิด terminal, ตัวอักษรขอบขวาโดนตัด, ข้อความต้อนรับ SSH ขึ้นสองรอบ, แชทเด้งลงล่างขณะเลื่อนอ่าน',
+        textEn:
+          'Display fixes: duplicated prompt when a terminal opens, text cut off at the right edge, SSH welcome message shown twice, chat jumping to the bottom while you scroll'
+      }
+    ]
+  },
+  {
     version: '1.9.0',
     title: 'AI ทำงานต่อเนื่องจนจบ จำบทสนทนาได้ และใช้ subscription ของ ChatGPT/Claude ได้',
     titleEn: 'AI works through tasks end to end, remembers the chat, and can use your ChatGPT/Claude subscription',

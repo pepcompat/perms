@@ -30,12 +30,16 @@ export interface GuardInput {
   callIndex: number
   mode: 'suggest' | 'approve' | 'agentic'
   policy: GuardPolicy
+  /** ข้อความคำสั่งจริงทั้งหมด (runbook = ทุกขั้นที่แทนค่าแล้ว) — ไม่ส่งมา = อ่านจาก args */
+  commandText?: string
 }
 
 export interface GuardVerdict {
   action: GuardAction
   /** เหตุผลทั้งหมด — เอาไปโชว์ใน payload preview ให้ผู้ใช้เห็นว่าทำไมต้องถาม/ถูกบล็อค */
   reasons: string[]
+  /** บล็อคเพราะโหมดแนะนำเท่านั้น (ไม่ได้ติด deny/โควตา) — UI เสนอให้ผู้ใช้รันเองได้ */
+  suggestion?: boolean
 }
 
 /** ดึงข้อความคำสั่งจาก arguments (tool ต่างกันใช้คีย์ต่างกัน) */
@@ -62,7 +66,7 @@ export function evaluateCall(input: GuardInput): GuardVerdict {
   // tool อ่านอย่างเดียว ไม่ต้องกรอง
   if (!input.mutating) return { action: 'allow', reasons }
 
-  const cmd = commandTextOf(input.args)
+  const cmd = input.commandText ?? commandTextOf(input.args)
 
   // 1) เกินโควตาคำสั่งต่อรอบ = บล็อค (กัน agent วนรันไม่จบ)
   if (input.policy.maxCallsPerRun > 0 && input.callIndex >= input.policy.maxCallsPerRun) {
@@ -83,7 +87,7 @@ export function evaluateCall(input: GuardInput): GuardVerdict {
   // 3) โหมดแนะนำ ไม่รันอยู่แล้ว
   if (input.mode === 'suggest') {
     reasons.push('โหมดแนะนำ — ไม่รันให้อัตโนมัติ')
-    return { action: 'block', reasons }
+    return { action: 'block', reasons, suggestion: true }
   }
 
   // 4) คำสั่งอันตราย = ถามเสมอ แม้โหมด agentic

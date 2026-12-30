@@ -148,6 +148,13 @@ export interface AiCliStatus {
   error?: string
 }
 
+/** โมเดลที่ CLI ของ subscription รองรับ (ถามจาก CLI ตรง ๆ) */
+export interface AiCliModel {
+  id: string
+  label: string
+  description?: string
+}
+
 export interface AppSettings {
   ai: AiSettings
   theme: string

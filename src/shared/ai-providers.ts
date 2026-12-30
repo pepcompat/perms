@@ -125,8 +125,9 @@ export const AI_PROVIDERS: ProviderMeta[] = [
     id: 'codex-cli',
     label: 'ChatGPT (subscription)',
     kind: 'cli',
-    // 'default' = ตามที่ตั้งใน ~/.codex/config.toml · พิมพ์ชื่ออื่นเองได้
-    models: ['default', 'gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna'],
+    // 'default' = ตัวที่ codex เลือกให้ตามแพ็ก (ไม่อ่าน config.toml)
+    // ปกติถามรายชื่อสดจาก codex (cli-models.ts) — ลิสต์นี้ใช้ตอนถามไม่ได้
+    models: ['default', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
     defaultModel: 'default',
     keyHint: 'codex login',
     keyUrl: 'https://developers.openai.com/codex/auth',
@@ -135,9 +136,9 @@ export const AI_PROVIDERS: ProviderMeta[] = [
   },
   {
     id: 'claude-cli',
-    label: 'Claude (subscription · ทดลอง)',
+    label: 'Claude (subscription)',
     kind: 'cli',
-    models: ['default', 'opus', 'sonnet', 'haiku'],
+    models: ['default', 'opus', 'fable', 'sonnet', 'haiku'],
     defaultModel: 'default',
     keyHint: 'claude auth login',
     keyUrl: 'https://code.claude.com/docs/en/legal-and-compliance',

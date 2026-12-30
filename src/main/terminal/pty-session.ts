@@ -1,5 +1,5 @@
 import { spawn as ptySpawn, type IPty } from 'node-pty'
-import { exec as cpExec, execFile, execFileSync } from 'child_process'
+import { exec as cpExec, execFile, execFileSync, spawn } from 'child_process'
 import { readlink } from 'fs/promises'
 import { platform } from 'os'
 import type { TermSession, ExecResult } from './types'
@@ -70,7 +70,11 @@ export function buildEnv(): Record<string, string> {
 
 export class PtySession implements TermSession {
   readonly kind = 'local' as const
-  private pty: IPty
+  /** null จนกว่าจะรู้ขนาดจอจริง (ดู start) */
+  private pty: IPty | null = null
+  private pending = ''
+  private disposed = false
+  private startTimer: ReturnType<typeof setTimeout>
   private dataCbs: ((data: string) => void)[] = []
   private exitCbs: ((code: number | null) => void)[] = []
 
@@ -78,25 +82,42 @@ export class PtySession implements TermSession {
     readonly id: string,
     cols: number,
     rows: number,
-    shellOverride?: string | null
+    private readonly shellOverride?: string | null
   ) {
-    const shell = defaultShell(shellOverride)
-    this.pty = ptySpawn(shell, shellArgs(), {
-      name: 'xterm-256color',
-      cols,
-      rows,
-      cwd: process.env.HOME || process.cwd(),
-      env: buildEnv()
-    })
+    // รอขนาดจอจริงจาก renderer (resize ครั้งแรก) ก่อนค่อยเปิด shell — ถ้าเปิดที่ 80 ช่องแล้วจอจริงแคบกว่า
+    // zsh จะวาด prompt แรกเพี้ยน (prompt ซ้ำ เคอร์เซอร์อยู่ผิดบรรทัด) · ไม่มา resize สักที → เปิดด้วยค่าเดิม
+    this.startTimer = setTimeout(() => this.start(cols, rows, shellOverride), 1000)
+  }
+
+  private start(cols: number, rows: number, shellOverride?: string | null): void {
+    clearTimeout(this.startTimer)
+    if (this.pty || this.disposed) return
+    try {
+      this.pty = ptySpawn(defaultShell(shellOverride), shellArgs(), {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd: process.env.HOME || process.cwd(),
+        env: buildEnv()
+      })
+    } catch (err) {
+      this.dataCbs.forEach((cb) => cb(`${err instanceof Error ? err.message : String(err)}\r\n`))
+      this.exitCbs.forEach((cb) => cb(1))
+      return
+    }
     this.pty.onData((d) => this.dataCbs.forEach((cb) => cb(d)))
     this.pty.onExit(({ exitCode }) => this.exitCbs.forEach((cb) => cb(exitCode)))
+    if (this.pending) this.pty.write(this.pending)
+    this.pending = ''
   }
 
   write(data: string): void {
-    this.pty.write(data)
+    if (this.pty) this.pty.write(data)
+    else this.pending += data
   }
 
   resize(cols: number, rows: number): void {
+    if (!this.pty) return this.start(cols, rows, this.shellOverride)
     try {
       this.pty.resize(cols, rows)
     } catch {
@@ -112,7 +133,8 @@ export class PtySession implements TermSession {
     this.exitCbs.push(cb)
   }
 
-  exec(command: string): Promise<ExecResult> {
+  exec(command: string, signal?: AbortSignal): Promise<ExecResult> {
+    if (signal) return this.execAbortable(command, signal)
     return new Promise((resolve) => {
       cpExec(
         command,
@@ -130,7 +152,49 @@ export class PtySession implements TermSession {
     })
   }
 
+  /** exec ที่กดหยุดได้ — ฆ่าทั้ง process group (ฆ่าแค่ shell ลูกอย่าง `tail -f` จะค้างอยู่เบื้องหลัง) */
+  private execAbortable(command: string, signal: AbortSignal): Promise<ExecResult> {
+    return new Promise((resolve) => {
+      const group = platform() !== 'win32'
+      const child = spawn(command, {
+        shell: defaultShell(),
+        env: buildEnv(),
+        detached: group,
+        stdio: ['ignore', 'pipe', 'pipe'] // ไม่มี stdin — โปรแกรมที่รอพิมพ์จะจบเอง ไม่ค้าง
+      })
+      let output = ''
+      const add = (d: string): void => {
+        if (output.length < 8 * 1024 * 1024) output += d
+      }
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      child.stdout.on('data', add)
+      child.stderr.on('data', add)
+      const stop = (): void => {
+        try {
+          if (group && child.pid) process.kill(-child.pid, 'SIGTERM')
+          else child.kill()
+        } catch {
+          /* จบไปแล้ว */
+        }
+        done(null)
+      }
+      const done = (code: number | null): void => {
+        signal.removeEventListener('abort', stop)
+        resolve({ output, exitCode: code })
+      }
+      child.on('error', (err) => {
+        output += err.message
+        done(1)
+      })
+      child.on('close', done)
+      if (signal.aborted) stop()
+      else signal.addEventListener('abort', stop, { once: true })
+    })
+  }
+
   async getCwd(): Promise<string | null> {
+    if (!this.pty) return null
     const pid = this.pty.pid
     if (platform() === 'linux') return readlink(`/proc/${pid}/cwd`).catch(() => null)
     if (platform() !== 'darwin') return null
@@ -145,8 +209,10 @@ export class PtySession implements TermSession {
   }
 
   dispose(): void {
+    this.disposed = true
+    clearTimeout(this.startTimer)
     try {
-      this.pty.kill()
+      this.pty?.kill()
     } catch {
       /* already dead */
     }

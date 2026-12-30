@@ -4,6 +4,7 @@ import { existsSync } from 'fs'
 import { IPC } from '@shared/ipc-channels'
 import { getDb, closeDb } from './db'
 import { registerIpc } from './ipc'
+import { cancelAllRequests } from './ai/agent'
 import { disposeAll } from './terminal/session-manager'
 import { initAutoUpdate } from './updater'
 
@@ -65,6 +66,10 @@ function createWindow(): void {
   win.on('enter-full-screen', sendFullscreen)
   win.on('leave-full-screen', sendFullscreen)
   win.webContents.on('did-finish-load', sendFullscreen)
+  // reload หน้าต่าง → จอใหม่ไม่รู้จักรอบ AI เดิม (กดหยุด/อนุมัติไม่ได้แล้ว) จึงต้องหยุดให้
+  win.webContents.on('did-start-navigation', (d) => {
+    if (d.isMainFrame && !d.isSameDocument) cancelAllRequests()
+  })
 
   win.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)

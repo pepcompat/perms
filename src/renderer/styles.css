@@ -16,7 +16,7 @@
     /* Latin: Google Sans (ถ้ามี) → Thai ใช้ Anuphan (วางก่อน system-ui ที่มี glyph ไทย) */
     --font-ui: 'Google Sans', 'Google Sans Text', 'Anuphan', system-ui, -apple-system,
       'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --font-mono: 'JetBrains Mono', 'Anuphan', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
     /* dark, modern — zinc base + violet primary */
     --background: 240 10% 5%;

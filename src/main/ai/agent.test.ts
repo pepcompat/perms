@@ -40,7 +40,8 @@ vi.mock('./tools', () => ({
   TOOL_SCHEMAS: [],
   MUTATING_TOOLS: new Set(['run_command', 'run_in_terminal', 'run_runbook']),
   dangerousReasonForCall: () => null,
-  agentCwd: async () => '/home/u',
+  commandTextForCall: (_n: string, a: Record<string, unknown>) => String(a.command ?? ''),
+  syncAgentCwd: async () => '/home/u',
   executeTool: async (_name: string, args: Record<string, unknown>) => {
     h.executed.push(String(args.command))
     return `exit_code=0\ncwd=/home/u\nran: ${String(args.command)}`
@@ -76,7 +77,8 @@ vi.mock('../db/repos/sessions-repo', () => ({
 vi.mock('../db/repos/servers-repo', () => ({ getServer: () => null }))
 vi.mock('../db/repos/knowledge-repo', () => ({ searchKnowledge: () => [], bumpUseCount: () => {} }))
 vi.mock('../terminal/session-manager', () => ({
-  terminalContext: async () => ({ cwd: '/home/u', recentOutput: '$ ls\nnotes.txt' })
+  onSessionEnd: () => {},
+  terminalContext: async () => ({ cwd: '/home/u', recentOutput: '$ ls\nnotes.txt', elsewhere: null })
 }))
 
 import { runChat, loadHistory, cancelRequest } from './agent'
@@ -161,6 +163,20 @@ describe('agent loop', () => {
     expect(h.executed).toEqual([])
     const last = h.db[h.db.length - 1]
     expect(last.toolCalls?.[0].result).toContain('cancelled')
+  })
+
+  it('กดหยุดแล้วส่งใหม่ทันที → รอบใหม่รอรอบเดิมบันทึกเสร็จก่อน จึงเห็นว่าทำอะไรไปแล้ว', async () => {
+    h.mode = 'approve'
+    h.model = scripted(['rm x'], 'จบ')
+    const first = runChat('r1', { sessionId: 's1', message: 'งานแรก' })
+    await vi.waitFor(() => expect(h.events.some((e) => e.type === 'approval_request')).toBe(true))
+    h.calls = []
+    h.model = scripted([], 'ตอบ')
+    cancelRequest('r1')
+    const second = runChat('r2', { sessionId: 's1', message: 'ทำถึงไหนแล้ว' })
+    await Promise.all([first, second])
+    expect(toolResults(h.calls[0])[0]).toContain('cancelled')
+    expect(h.db.map((r) => r.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
   })
 
   it('context ยาว → ตัด turn เก่าออกแต่ทิ้งโน้ตสรุป · turn ล่าสุดอยู่ครบ', () => {

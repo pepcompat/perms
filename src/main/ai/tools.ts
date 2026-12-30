@@ -111,36 +111,29 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
 /** ชื่อ tool ที่ "ต้องขออนุมัติ" ในโหมด approve และ "ห้ามรัน" ในโหมด suggest */
 export const MUTATING_TOOLS = new Set(['run_command', 'run_in_terminal', 'run_runbook'])
 
-/**
- * คืนเหตุผลถ้า tool call นี้จะรันคำสั่งอันตราย (บังคับขออนุมัติแม้โหมด agentic) → null ถ้าปลอดภัย
- * run_runbook: ตรวจทุก step หลังแทนค่า placeholder แล้ว
- */
-export function dangerousReasonForCall(name: string, args: Record<string, unknown>): string | null {
-  if (name === 'run_command' || name === 'run_in_terminal') {
-    return matchDangerous(String(args.command ?? ''))
-  }
-  if (name === 'run_runbook') {
-    const rbName = String(args.name ?? '')
-    const rb = listRunbooks().find((r) => r.name.toLowerCase() === rbName.toLowerCase())
-    if (!rb) return null
-    let params: Record<string, string> = {}
-    if (args.params_json) {
-      try {
-        const p = JSON.parse(String(args.params_json))
-        if (p && typeof p === 'object') {
-          params = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)]))
-        }
-      } catch {
-        /* params เสีย — ตรวจ step ดิบไปก่อน */
+/** คำสั่งจริงที่ tool call นี้จะรัน — runbook = ทุกขั้นหลังแทนค่าแล้ว (ใช้ตรวจ guard และโชว์ก่อนอนุมัติ) */
+export function commandTextForCall(name: string, args: Record<string, unknown>): string {
+  if (name !== 'run_runbook') return typeof args.command === 'string' ? args.command : ''
+  const rbName = String(args.name ?? '')
+  const rb = listRunbooks().find((r) => r.name.toLowerCase() === rbName.toLowerCase())
+  if (!rb) return ''
+  let params: Record<string, string> = {}
+  if (args.params_json) {
+    try {
+      const p = JSON.parse(String(args.params_json))
+      if (p && typeof p === 'object') {
+        params = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)]))
       }
+    } catch {
+      /* params เสีย — ตรวจ step ดิบไปก่อน */
     }
-    for (const step of rb.steps) {
-      const reason = matchDangerous(fillTemplate(step.command, params))
-      if (reason) return reason
-    }
-    return null
   }
-  return null
+  return rb.steps.map((s) => fillTemplate(s.command, params)).join('\n')
+}
+
+/** คืนเหตุผลถ้า tool call นี้จะรันคำสั่งอันตราย (บังคับขออนุมัติแม้โหมด agentic) → null ถ้าปลอดภัย */
+export function dangerousReasonForCall(name: string, args: Record<string, unknown>): string | null {
+  return matchDangerous(commandTextForCall(name, args))
 }
 
 export interface ToolContext {
@@ -160,6 +153,21 @@ export async function agentCwd(sessionId: string): Promise<string | null> {
   const cwd = handle?.getCwd ? await handle.getCwd().catch(() => null) : null
   agentCwds.set(sessionId, cwd)
   return cwd
+}
+
+/** cwd ของ terminal ที่เห็นล่าสุดตอนเริ่มข้อความ — ใช้ดูว่าผู้ใช้ cd ไปที่อื่นเองหรือยัง */
+const seenTermCwds = new Map<string, string>()
+
+/**
+ * เรียกตอนเริ่มข้อความใหม่: ถ้าผู้ใช้ย้ายโฟลเดอร์ใน terminal เอง ให้ AI ย้ายตามไปด้วย
+ * (ไม่ย้าย = AI อยู่ที่เดิมที่มันทำงานค้างไว้)
+ */
+export async function syncAgentCwd(sessionId: string, termCwd: string | null): Promise<string | null> {
+  if (termCwd && seenTermCwds.get(sessionId) !== termCwd) {
+    seenTermCwds.set(sessionId, termCwd)
+    agentCwds.set(sessionId, termCwd)
+  }
+  return agentCwd(sessionId)
 }
 
 /** ผลยาวเกิน → เก็บหัว+ท้าย (error มักอยู่ท้าย) */
@@ -183,8 +191,10 @@ export async function executeTool(
       const command = String(args.command ?? '')
       if (!command) return 'Error: empty command'
       const res = await execInSession(ctx.sessionId, command, 'ai', {
-        cwd: await agentCwd(ctx.sessionId)
+        cwd: await agentCwd(ctx.sessionId),
+        signal: ctx.signal
       })
+      if (ctx.signal?.aborted) return `[cancelled by user] Stopped while running. Partial output:\n${clip(res.output, 4000)}`
       agentCwds.set(ctx.sessionId, res.cwd)
       return `exit_code=${res.exitCode}${res.cwd ? `\ncwd=${res.cwd}` : ''}\n${clip(res.output, 8000)}`
     }
@@ -196,6 +206,7 @@ export async function executeTool(
       if (!command) return 'Error: empty command'
       const res = await runInTerminalCapture(ctx.sessionId, command, { signal: ctx.signal })
       const out = clip(terminalText(res.output).trim(), 6000)
+      if (ctx.signal?.aborted) return `[cancelled by user] Sent Ctrl-C to the terminal. Partial output:\n${out}`
       return `${
         res.settled
           ? 'Command sent to the interactive terminal; output went quiet.'

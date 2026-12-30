@@ -20,6 +20,8 @@ import { logoUrl } from './lib/logo'
 import { useTabs } from './store/useTabs'
 import { usePersistedFlag } from './lib/persisted'
 import { useSettings } from './store/useSettings'
+import { useAiDraft } from './store/useAiDraft'
+import { focusTerminal } from './lib/terminal-bridge'
 import { toast } from './store/useToast'
 import { useT } from './lib/i18n'
 
@@ -81,6 +83,27 @@ export default function App(): JSX.Element {
       cancelled = true
     }
   }, [restoreTabs])
+
+  // กด "ถาม AI" จาก terminal ตอนแผงปิดอยู่ → เปิดแผงให้เห็น (เดิมข้อความไปรออยู่เงียบ ๆ)
+  useEffect(() => useAiDraft.subscribe((s, prev) => s.seq !== prev.seq && setAiOpen(true)), [setAiOpen])
+
+  // ⌘L (mac) / Ctrl+Shift+L — สลับไปมาระหว่าง terminal กับช่องพิมพ์ของ AI
+  // (Ctrl+L เฉย ๆ เป็นของ shell = ล้างจอ จึงไม่แย่ง)
+  useEffect(() => {
+    const mac = document.documentElement.dataset.platform === 'darwin'
+    const onKey = (e: KeyboardEvent): void => {
+      const hit = mac ? e.metaKey && !e.shiftKey && !e.ctrlKey : e.ctrlKey && e.shiftKey
+      if (!hit || e.altKey || e.code !== 'KeyL') return
+      e.preventDefault()
+      e.stopPropagation()
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active.dataset.aiInput !== undefined) return focusTerminal()
+      setAiOpen(true)
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-ai-input]')?.focus())
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [setAiOpen])
 
   // AI บันทึกความรู้ → toast
   useEffect(() => {
@@ -153,6 +176,7 @@ export default function App(): JSX.Element {
           width={ai.width}
           open={aiOpen}
           onToggle={() => setAiOpen((v) => !v)}
+          onOpenSettings={() => setShowSettings(true)}
         />
 
         {showSettings && <Settings open onClose={() => setShowSettings(false)} />}

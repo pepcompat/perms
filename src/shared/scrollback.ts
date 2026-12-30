@@ -20,21 +20,13 @@ export function appendScrollback(buf: string, chunk: string, max = SCROLLBACK_MA
 }
 
 /**
- * หาว่าข้อความที่รับมาสด ๆ ทับกับท้าย buffer ที่เล่นซ้ำไปแล้วกี่ตัว
+ * ส่วนของ output สดที่ยังไม่ได้แสดง
  *
- * จำเป็นเพราะตอนต่อกลับมี ช่องว่างเสี้ยววินาที: renderer ผูก listener แล้ว
- * แต่ยังไม่ได้ buffer กลับมา — output ที่เกิดพอดีจังหวะนั้นจะมาทั้งสองทาง
- * ถ้าไม่ตัดออกจะเห็นข้อความซ้ำสองรอบ
+ * ตอนต่อกลับ buffer ที่เล่นซ้ำกับ output สดมาคนละช่อง IPC ลำดับสลับกันได้ — ก้อนที่อยู่ใน buffer แล้ว
+ * อาจตามมาทีหลัง จึงเทียบด้วยตำแหน่งนับจากต้น session (end = ตำแหน่งท้ายก้อน) ไม่ใช่เทียบข้อความ
  */
-export function overlapLength(replayed: string, live: string): number {
-  const maxK = Math.min(replayed.length, live.length)
-  for (let k = maxK; k > 0; k--) {
-    if (replayed.endsWith(live.slice(0, k))) return k
-  }
-  return 0
-}
-
-/** ตัดส่วนที่ซ้ำออกจากข้อความสด ก่อนเขียนต่อท้ายของที่เล่นซ้ำไปแล้ว */
-export function dedupeLive(replayed: string, live: string): string {
-  return live.slice(overlapLength(replayed, live))
+export function unseenPart(data: string, end: number, shownUpTo: number): string {
+  const fresh = end - shownUpTo
+  if (fresh <= 0) return ''
+  return fresh >= data.length ? data : data.slice(-fresh)
 }

@@ -24,6 +24,7 @@ import { logoUrl } from '../lib/logo'
 import { useT } from '../lib/i18n'
 import ServerForm from './ServerForm'
 import { toast } from '../store/useToast'
+import { termSize } from '../lib/terminal-bridge'
 
 export default function ServerList({
   width,
@@ -95,7 +96,7 @@ export default function ServerList({
   const connect = async (s: ServerRecord): Promise<void> => {
     setConnecting(s.id)
     try {
-      const res = await window.api.terminal.open({ serverId: s.id, cols: 80, rows: 24 })
+      const res = await window.api.terminal.open({ serverId: s.id, ...termSize() })
       addTab({ sessionId: res.sessionId, title: res.title, kind: res.kind, serverId: s.id })
     } catch (e) {
       // ข้อความจาก main ผ่าน friendlySshError แล้ว → t() แปลเป็นอังกฤษให้ถ้าตั้งภาษาไว้
@@ -108,7 +109,7 @@ export default function ServerList({
 
   const openLocal = async (): Promise<void> => {
     try {
-      const res = await window.api.terminal.open({ cols: 80, rows: 24 })
+      const res = await window.api.terminal.open({ ...termSize() })
       addTab({ sessionId: res.sessionId, title: res.title, kind: res.kind, serverId: null })
     } catch (e) {
       toast(t(e instanceof Error ? e.message : String(e)), 'error')

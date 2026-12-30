@@ -10,6 +10,7 @@ import type {
   AiChatInput,
   AiStreamEvent,
   AiMessageRecord,
+  AiCliModel,
   AiCliStatus,
   AiProvider,
   AiMode,
@@ -74,10 +75,11 @@ const api = {
     /** session ที่ยังเปิดอยู่ใน main — ใช้สร้าง tab กลับหลัง refresh */
     list: (): Promise<LiveSession[]> => ipcRenderer.invoke(IPC.terminalList),
     /** output ล่าสุดของ session (เล่นซ้ำตอนต่อกลับ) */
-    replay: (id: string): Promise<string> => ipcRenderer.invoke(IPC.terminalReplay, id),
-    onData: (id: string, cb: (data: string) => void): (() => void) => {
+    replay: (id: string): Promise<{ data: string; end: number }> => ipcRenderer.invoke(IPC.terminalReplay, id),
+    /** end = ตำแหน่งท้ายก้อนนับจากต้น session (ใช้คู่กับ replay) */
+    onData: (id: string, cb: (data: string, end: number) => void): (() => void) => {
       const ch = IPC.terminalDataPrefix + id
-      const listener = (_e: unknown, data: string): void => cb(data)
+      const listener = (_e: unknown, p: { data: string; end: number }): void => cb(p.data, p.end)
       ipcRenderer.on(ch, listener)
       return () => ipcRenderer.removeListener(ch, listener)
     },
@@ -285,6 +287,7 @@ const api = {
       ipcRenderer.invoke(IPC.aiHistory, sessionId),
     clear: (sessionId: string | null): Promise<void> => ipcRenderer.invoke(IPC.aiClear, sessionId),
     cliStatus: (provider: AiProvider): Promise<AiCliStatus> => ipcRenderer.invoke(IPC.aiCliStatus, provider),
+    cliModels: (provider: AiProvider): Promise<AiCliModel[]> => ipcRenderer.invoke(IPC.aiCliModels, provider),
     setCliEnabled: (provider: AiProvider, enabled: boolean): Promise<AppSettings> =>
       ipcRenderer.invoke(IPC.aiCliEnable, provider, enabled),
     onStream: (requestId: string, cb: (event: AiStreamEvent) => void): (() => void) => {

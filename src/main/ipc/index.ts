@@ -43,6 +43,7 @@ import {
 } from '../db/repos/settings-repo'
 import { listMessages, clearMessages } from '../db/repos/ai-repo'
 import { cliStatus } from '../ai/cli-status'
+import { cliModels } from '../ai/cli-models'
 import { testConnection } from '../ssh/connect'
 import { listPrivateKeys, pickKeyFile } from '../ssh/keys'
 import {
@@ -69,7 +70,7 @@ import {
   remoteJoin
 } from '../terminal/sftp'
 import { dockerList, dockerAction, dockerLogs, dockerLogsStream } from '../docker'
-import { runChat, resolveApproval, cancelRequest } from '../ai/agent'
+import { runChat, forgetConversation, resolveApproval, cancelRequest } from '../ai/agent'
 import {
   enqueue as transferEnqueue,
   listTransfers,
@@ -353,7 +354,11 @@ export function registerIpc(): void {
   )
   ipcMain.on(IPC.aiCancel, (_e, requestId: string) => cancelRequest(requestId))
   ipcMain.handle(IPC.aiHistory, (_e, sessionId: string | null) => listMessages(sessionId))
-  ipcMain.handle(IPC.aiClear, (_e, sessionId: string | null) => clearMessages(sessionId))
+  ipcMain.handle(IPC.aiClear, (_e, sessionId: string | null) => {
+    forgetConversation(sessionId) // หยุดรอบที่ค้าง + ลืม session ฝั่ง CLI ก่อน ไม่งั้นของเก่ากลับมา
+    clearMessages(sessionId)
+  })
+  ipcMain.handle(IPC.aiCliModels, (_e, provider: AiProvider) => cliModels(provider))
   ipcMain.handle(IPC.aiCliStatus, (_e, provider: AiProvider) => cliStatus(provider))
   ipcMain.handle(IPC.aiCliEnable, (_e, provider: AiProvider, enabled: boolean) => {
     setCliEnabled(provider, enabled)

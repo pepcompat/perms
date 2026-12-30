@@ -27,7 +27,7 @@ import { Hint } from './ui/tooltip'
 import { cn } from '../lib/utils'
 import { redactSecrets } from '@shared/redact'
 import { rankSuggestions, type CommandStat } from '@shared/suggest'
-import { dedupeLive } from '@shared/scrollback'
+import { unseenPart } from '@shared/scrollback'
 import { nextCwd, cwdFromPrompt } from '@shared/cwd-track'
 import { KILL_LINE, moveCursorSeq, cellFromPoint, deleteSelectionSeq } from '@shared/line-edit'
 import { useTabs } from '../store/useTabs'
@@ -40,6 +40,7 @@ import DockerIcon from './DockerIcon'
 import ServerStatsModal from './ServerStatsModal'
 import { useGitInfo } from './GitChip'
 import { useT } from '../lib/i18n'
+import { rememberTermSize, termSize } from '../lib/terminal-bridge'
 
 // Catppuccin Mocha — palette ที่เข้ากับธีมม่วงของแอป ทำให้ output (ls, git, ฯลฯ) มีสีสวย
 const THEME = {
@@ -242,7 +243,7 @@ export default function TerminalView({
     if (screen && term.rows > 0) {
       const sRect = screen.getBoundingClientRect()
       cellH = sRect.height / term.rows
-      rowTop = sRect.top - host.getBoundingClientRect().top + term.buffer.active.cursorY * cellH
+      rowTop = sRect.top - (containerRef.current ?? host).getBoundingClientRect().top + term.buffer.active.cursorY * cellH
     } else {
       cellH = cellDims().h
       rowTop = PAD_T + term.buffer.active.cursorY * cellH
@@ -272,6 +273,7 @@ export default function TerminalView({
     fitRef.current?.fit()
     if (termRef.current) {
       window.api.terminal.resize(sessionId, termRef.current.cols, termRef.current.rows)
+      rememberTermSize(termRef.current.cols, termRef.current.rows)
     }
   }
 
@@ -284,7 +286,7 @@ export default function TerminalView({
       fontSize: 13,
       fontWeight: 400,
       fontWeightBold: 700,
-      lineHeight: 0.9,
+      lineHeight: 1, // xterm รับต่ำสุด 1 (เดิม 0.9 ถูกปัดเป็น 1 พร้อม error ใน console ทุกครั้งที่เปิด tab)
       letterSpacing: 0,
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -409,21 +411,24 @@ export default function TerminalView({
     })
     // เล่น output ที่ค้างอยู่ใน main กลับมาก่อน (หลัง refresh จอจะได้ไม่ว่างเปล่า)
     // ระหว่างรอ buffer ให้พัก output สดไว้ในคิว — ไม่งั้นของใหม่จะไปโผล่ก่อนของเก่า
-    const pending: string[] = []
-    let replayed = false
-    const offData = window.api.terminal.onData(sessionId, (d) => {
+    const pending: { d: string; end: number }[] = []
+    let shown: number | null = null // null = ยังรอ buffer
+    const show = (d: string, end: number): void => {
+      const fresh = unseenPart(d, end, shown ?? 0)
+      shown = Math.max(shown ?? 0, end)
+      if (fresh) term.write(fresh)
+    }
+    const offData = window.api.terminal.onData(sessionId, (d, end) => {
       if (disposedRef.current) return
-      if (replayed) term.write(d)
-      else pending.push(d)
+      if (shown === null) pending.push({ d, end })
+      else show(d, end)
     })
     void window.api.terminal.replay(sessionId).then((buf) => {
       if (disposedRef.current) return
-      if (buf) term.write(buf)
-      // output ที่เกิดพอดีช่วงรอ จะติดมาทั้งใน buffer และในคิว — ตัดส่วนซ้ำออก
-      const rest = buf ? dedupeLive(buf, pending.join('')) : pending.join('')
-      if (rest) term.write(rest)
+      if (buf.data) term.write(buf.data)
+      shown = buf.end
+      for (const p of pending) show(p.d, p.end)
       pending.length = 0
-      replayed = true
     })
     const offExit = window.api.terminal.onExit(sessionId, () => {
       if (!disposedRef.current)
@@ -630,7 +635,7 @@ export default function TerminalView({
   const openExec = async (c: { id: string; name: string }): Promise<void> => {
     if (!tabServerId) return
     try {
-      const res = await window.api.terminal.open({ serverId: tabServerId, cols: 80, rows: 24 })
+      const res = await window.api.terminal.open({ serverId: tabServerId, ...termSize() })
       addTab({ sessionId: res.sessionId, title: c.name || res.title, kind: res.kind, serverId: tabServerId })
       setDockerOpen(false)
       window.setTimeout(() => {
@@ -651,7 +656,10 @@ export default function TerminalView({
       style={{ display: visible ? 'block' : 'none' }}
       onContextMenu={openMenu}
     >
-      <div ref={hostRef} className="h-full w-full px-3 pb-5 pt-2" />
+      {/* padding ต้องอยู่ชั้นนอก — FitAddon วัดขนาดจาก parent โดยไม่หัก padding ถ้าใส่ที่ hostRef ตัวอักษรขวาสุดจะโดนตัด */}
+      <div className="h-full w-full px-3 pb-5 pt-2">
+        <div ref={hostRef} className="h-full w-full" />
+      </div>
 
       {/* right-click context menu */}
       {menu && (

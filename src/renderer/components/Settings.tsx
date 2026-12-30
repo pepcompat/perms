@@ -13,7 +13,7 @@ import {
 import type { AiProvider, AiMode } from '@shared/types'
 import { useSettings } from '../store/useSettings'
 import { toast } from '../store/useToast'
-import { MODEL_PRESETS } from '../lib/models'
+import { useModels } from '../store/useCliModels'
 import { AI_PROVIDERS, providerMeta } from '@shared/ai-providers'
 import { Hint } from './ui/tooltip'
 import { cn } from '../lib/utils'
@@ -51,7 +51,8 @@ export default function Settings({
   const [tab, setTab] = useState<'ai' | 'knowledge' | 'update'>('ai')
   const [keys, setKeys] = useState<Record<string, string>>({})
   // provider ที่กำลังตั้งค่าอยู่ (เลือกจาก dropdown ก่อน แล้วค่อยโชว์รายละเอียด)
-  const [selected, setSelected] = useState<AiProvider>('openai')
+  const [selected, setSelected] = useState<AiProvider>(() => settings?.ai.defaultProvider ?? 'openai')
+  const models = useModels(selected)
   const [busy, setBusy] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState('')
   const [checking, setChecking] = useState(false)
@@ -178,7 +179,7 @@ export default function Settings({
         {tab === 'knowledge' && <KnowledgePanel />}
 
         {tab === 'update' && (
-          <div className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+          <div className="-mx-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-1">
             <div className="rounded-xl border border-border bg-background/40 p-4">
               <div className="flex items-center gap-3">
                 <img src={logoUrl} alt="Perms" className="size-11 rounded-xl shadow-sm" />
@@ -203,7 +204,7 @@ export default function Settings({
         )}
 
         {tab === 'ai' && (
-          <div className="-mr-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-2">
+          <div className="-mx-2 min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-1">
         <div className="flex items-start gap-2 rounded-lg border border-border bg-background/40 px-3 py-2.5 text-xs text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[hsl(var(--success))]" />
           <span>
@@ -234,12 +235,10 @@ export default function Settings({
               {AI_PROVIDERS.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   <span className="flex items-center gap-2">
-                    {settings.ai.configured[p.id] ? (
-                      <Check className="size-3 text-[hsl(var(--success))]" />
-                    ) : (
-                      <span className="size-3" />
-                    )}
                     {p.label}
+                    {settings.ai.configured[p.id] && (
+                      <Check className="size-3 text-[hsl(var(--success))]" />
+                    )}
                   </span>
                 </SelectItem>
               ))}
@@ -272,7 +271,7 @@ export default function Settings({
                 </button>
               </div>
               {meta.note && (
-                <p className="mb-2.5 text-[11px] text-muted-foreground">{meta.note}</p>
+                <p className="mb-2.5 text-[11px] text-muted-foreground">{t(meta.note)}</p>
               )}
               {meta.kind === 'cli' ? (
                 <AiCliSection provider={selected} onSettings={set} onClose={onClose} />
@@ -299,11 +298,11 @@ export default function Settings({
               <div className="flex items-center gap-2">
                 <Label className="w-12">Model</Label>
                 <div className="flex flex-1 gap-2">
-                  <Input
+                  <ModelInput
+                    key={`${selected}:${settings.ai.models[selected]}`}
                     value={settings.ai.models[selected]}
-                    onChange={(e) => updateModel(selected, e.target.value)}
                     placeholder={t('เลือกหรือพิมพ์ชื่อโมเดล')}
-                    className="flex-1 font-mono text-xs"
+                    onCommit={(m) => void selectModel(selected, m)}
                   />
                   <DropdownMenu>
                     <Hint label={t('เลือกโมเดล')}>
@@ -317,14 +316,18 @@ export default function Settings({
                       <DropdownMenuLabel>
                         {t('โมเดล')} {meta.label}
                       </DropdownMenuLabel>
-                      {MODEL_PRESETS[selected].map((m) => (
+                      {models.map((m) => (
                         <DropdownMenuItem
-                          key={m}
-                          checked={settings.ai.models[selected] === m}
-                          onSelect={() => selectModel(selected, m)}
-                          className="font-mono text-xs"
+                          key={m.id}
+                          checked={settings.ai.models[selected] === m.id}
+                          onSelect={() => selectModel(selected, m.id)}
                         >
-                          {m}
+                          <span className="flex max-w-[20rem] flex-col">
+                            <span className={m.label === m.id ? 'font-mono text-xs' : undefined}>{m.label}</span>
+                            {m.description && (
+                              <span className="text-[11px] leading-snug text-muted-foreground">{m.description}</span>
+                            )}
+                          </span>
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>
@@ -384,6 +387,34 @@ export default function Settings({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** พิมพ์ชื่อโมเดลเอง — บันทึกตอนกด Enter/ออกจากช่อง (เดิมบันทึกทุกตัวอักษร ลบจนว่างไม่ได้ เด้งกลับค่าเดิม) */
+function ModelInput({
+  value,
+  placeholder,
+  onCommit
+}: {
+  value: string
+  placeholder: string
+  onCommit: (model: string) => void
+}): JSX.Element {
+  const [draft, setDraft] = useState(value)
+  const commit = (): void => {
+    const m = draft.trim()
+    if (!m) setDraft(value)
+    else if (m !== value) onCommit(m)
+  }
+  return (
+    <Input
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      placeholder={placeholder}
+      className="flex-1 font-mono text-xs"
+    />
   )
 }
 

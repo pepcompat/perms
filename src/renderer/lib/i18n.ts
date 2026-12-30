@@ -7,6 +7,21 @@ export type Lang = 'th' | 'en'
  * ข้อดี: UI ไทยเดิมไม่เปลี่ยน และถ้าคำไหนยังไม่มีคำแปล จะ fallback เป็นไทยอัตโนมัติ
  */
 const EN: Record<string, string> = {
+  // เหตุผล/ปลายทางที่ main process ส่งมา (ai-guard, dangerous-commands, agent) — แปลตอนแสดงผล
+  'เครื่องนี้ (local)': 'This machine (local)',
+  'ไม่มี session ที่เปิดอยู่': 'No open session',
+  'ไม่ทราบปลายทาง': 'Unknown target',
+  'โหมดอนุมัติก่อนรัน': 'Approve mode',
+  'ตั้งค่าให้ขออนุมัติทุกคำสั่ง': 'Settings require approval for every command',
+  'โหมดแนะนำ — ไม่รันให้อัตโนมัติ': 'Suggest mode — not run automatically',
+  'ลบแบบ recursive + force (rm -rf)': 'Recursive forced delete (rm -rf)',
+  'ฟอร์แมตดิสก์ (mkfs)': 'Formats a disk (mkfs)',
+  'ลบ signature ของ filesystem (wipefs)': 'Erases filesystem signatures (wipefs)',
+  'dd เขียนทับลง device': 'dd overwrites a device',
+  'redirect เขียนทับ block device': 'Redirect overwrites a block device',
+  'ดาวน์โหลดแล้ว pipe เข้า shell (remote code execution)': 'Pipes a download into a shell (remote code execution)',
+  'เปลี่ยนสิทธิ์แบบ recursive ที่ราก /': 'Recursive permission change on /',
+  'ปิด/รีบูตเครื่อง': 'Shuts down or reboots the machine',
   'ไม่พบ': 'Not found:',
   'ยังไม่ได้เปิดใช้': 'Not enabled:',
   'เปิดใช้แล้ว': 'Enabled',
@@ -370,7 +385,41 @@ const EN: Record<string, string> = {
   "กำลังดาวน์โหลดอัปเดต": "Downloading update",
   "ดาวน์โหลดเสร็จแล้ว — รีสตาร์ทเพื่อใช้เวอร์ชันใหม่": "has been downloaded — restart to use the new version",
   "กำลังใช้": "currently on",
-  "อัปเดตเป็น Perms": "Updated to Perms"
+  "อัปเดตเป็น Perms": "Updated to Perms",
+  "ดูรายชื่อ server": "List servers",
+  "ดูข้อมูล session": "Session info",
+  "ค้นประวัติคำสั่ง": "Search command history",
+  "บันทึกความรู้": "Save knowledge",
+  "ค้นคลังความรู้": "Search knowledge base",
+  "ดูรายการ runbook": "List runbooks",
+  "รัน runbook": "Run runbook",
+  "ไม่อนุมัติ": "Rejected",
+  "หยุดแล้ว": "Stopped",
+  "วางใน terminal": "Insert in terminal",
+  "วางในบรรทัดคำสั่ง ยังไม่รัน": "Puts it on the prompt without running it",
+  "รันเลย": "Run",
+  "รันใน terminal ของคุณทันที": "Runs in your terminal right away",
+  "คัดลอกคำสั่ง": "Copy command",
+  "วางใน terminal (ยังไม่รัน)": "Insert in terminal (does not run)",
+  "AI รออนุมัติคำสั่ง": "AI is waiting for your approval",
+  "กำลังคิด…": "Thinking…",
+  "ไม่มีคำตอบ": "No response",
+  "ไปล่างสุด": "Jump to latest",
+  "AI เห็นหน้าจอล่าสุดของ terminal นี้ และรันคำสั่งที่นี่": "The AI sees this terminal's recent output and runs commands here",
+  "provider นี้ไม่รองรับ web search": "This provider does not support web search",
+  "ส่ง": "Send",
+  "ทำตามขั้นตอน login ใน terminal — เสร็จแล้วจะเปิดใช้ให้เอง": "Finish signing in in the terminal — it will be enabled automatically",
+  "พร้อมใช้แล้ว": "Ready",
+  "ยอมรับความเสี่ยง, login และเปิดใช้": "Accept the risk, sign in and enable",
+  "Login และเปิดใช้": "Sign in and enable",
+  "รวมหลายโมเดลไว้ในที่เดียว (จ่ายผ่านเครดิตเดียว)": "Many models in one place (single credit balance)",
+  "โมเดลจีน คุ้มค่า เขียนโค้ด/เหตุผลดี": "Chinese model, good value, strong at code and reasoning",
+  "โมเดลจีน context ยาว": "Chinese model with long context",
+  "โมเดลจีน (智谱 GLM)": "Chinese model (智谱 GLM)",
+  "ใช้แพ็ก ChatGPT ของคุณผ่าน Codex CLI ที่ติดตั้งและ login ไว้ในเครื่อง — Perms ไม่เห็น/ไม่เก็บ token": "Uses your ChatGPT plan through the Codex CLI installed and signed in on this machine — Perms never sees or stores the token",
+  "ใช้แพ็ก Claude ของคุณผ่าน Claude Code CLI ที่ติดตั้งและ login ไว้ในเครื่อง — Perms ไม่เห็น/ไม่เก็บ token": "Uses your Claude plan through the Claude Code CLI installed and signed in on this machine — Perms never sees or stores the token",
+  "เพิ่ม provider / พิมพ์ชื่อโมเดลเอง…": "Add a provider / type a model name…",
+  "ตั้งค่า AI provider…": "Set up an AI provider…"
 }
 
 interface LangState {
@@ -403,6 +452,21 @@ export const useLang = create<LangState>((set) => ({
 /** แปลข้อความตามภาษาปัจจุบัน (คีย์ = ข้อความไทย) */
 export function translate(s: string, lang: Lang): string {
   return lang === 'en' ? (EN[s] ?? s) : s
+}
+
+/** แปลเหตุผลจาก guard — สองแบบมีค่าแทรกอยู่ จึงเทียบเป็นคีย์ตรง ๆ ไม่ได้ */
+export function translateReason(s: string, lang: Lang): string {
+  if (lang !== 'en') return s
+  const max = /^เกินขีดจำกัด (\d+) คำสั่งต่อรอบ$/.exec(s)
+  if (max) return `Over the limit of ${max[1]} commands per run`
+  const deny = /^ตรงกับรูปแบบที่ห้ามไว้: ([\s\S]*)$/.exec(s)
+  if (deny) return `Matches a blocked pattern: ${deny[1]}`
+  return translate(s, lang)
+}
+
+export function useReasonText(): (s: string) => string {
+  const lang = useLang((s) => s.lang)
+  return (s: string) => translateReason(s, lang)
 }
 
 /** hook สำหรับคอมโพเนนต์ — subscribe ภาษา แล้วคืนฟังก์ชันแปล */

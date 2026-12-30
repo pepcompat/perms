@@ -61,8 +61,10 @@ export function getAiSettings(): AiSettings {
       ? getRaw(cliEnabledKey(p)) === '1'
       : !!getRaw(apiKeySecretKey(p))
   }
+  // ค่าเริ่มต้นต้องเป็นเจ้าที่ใช้ได้จริง — ไม่งั้นช่องใน Settings ว่างและ agent เรียกเจ้าที่ยังไม่ได้ตั้งค่า
+  const saved = (getRaw('ai.defaultProvider') as AiProvider) ?? 'anthropic'
   return {
-    defaultProvider: (getRaw('ai.defaultProvider') as AiProvider) ?? 'anthropic',
+    defaultProvider: configured[saved] ? saved : (PROVIDERS.find((p) => configured[p]) ?? saved),
     defaultMode: (getRaw('ai.defaultMode') as AiMode) ?? 'approve',
     models,
     configured

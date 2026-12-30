@@ -55,6 +55,25 @@ describe('evaluateCall', () => {
     expect(v.reasons.join()).toContain('kubectl')
   })
 
+  it('โหมดแนะนำ: ติด deny ต้องไม่ถูกเสนอให้รันเอง · ปกติเสนอได้', () => {
+    const policy = { ...DEFAULT_GUARD_POLICY, denyPatterns: ['kubectl\\s+delete'] }
+    const args = { command: 'kubectl delete ns prod' }
+    expect(evaluateCall(base({ mode: 'suggest', args, policy })).suggestion).toBeFalsy()
+    expect(evaluateCall(base({ mode: 'suggest', args: { command: 'ls' }, policy })).suggestion).toBe(true)
+  })
+
+  it('runbook: ตรวจ deny กับคำสั่งจริงทุกขั้น ไม่ใช่แค่ชื่อ', () => {
+    const v = evaluateCall(
+      base({
+        toolName: 'run_runbook',
+        args: { name: 'cleanup' },
+        commandText: 'cd /srv\nkubectl delete ns prod',
+        policy: { ...DEFAULT_GUARD_POLICY, denyPatterns: ['kubectl\\s+delete'] }
+      })
+    )
+    expect(v.action).toBe('block')
+  })
+
   it('deny pattern ชนะคำสั่งอันตราย (บล็อคก่อนถาม)', () => {
     const v = evaluateCall(
       base({

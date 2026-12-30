@@ -1,18 +1,8 @@
 import { create } from 'zustand'
-import type { AiMessageRecord, AiMode, AiProvider, AiStreamEvent } from '@shared/types'
+import type { AiMode, AiProvider, AiStreamEvent } from '@shared/types'
 import type { PayloadPreview } from '@shared/ai-guard'
-import { translate, useLang } from '../lib/i18n'
+import { applyEvent, itemsFromHistory, settle, type ChatItem } from '../lib/chat-parts'
 
-export interface ChatTool {
-  name: string
-  args: string
-  result?: string
-}
-export interface ChatItem {
-  role: 'user' | 'assistant'
-  text: string
-  tools?: ChatTool[]
-}
 export interface ChatThread {
   items: ChatItem[]
   input: string
@@ -74,91 +64,38 @@ function updateLast(items: ChatItem[], fn: (a: ChatItem) => ChatItem): ChatItem[
   return next
 }
 
-/** แปลงประวัติจาก DB เป็นรายการแชทบนจอ — assistant หลายขั้นติดกันรวมเป็นกล่องเดียว */
-function itemsFromHistory(records: AiMessageRecord[]): ChatItem[] {
-  const items: ChatItem[] = []
-  for (const r of records) {
-    if (r.role === 'user') {
-      items.push({ role: 'user', text: r.content })
-    } else if (r.role === 'assistant') {
-      let last = items[items.length - 1]
-      if (!last || last.role !== 'assistant') {
-        last = { role: 'assistant', text: '' }
-        items.push(last)
-      }
-      if (r.content) last.text = last.text ? `${last.text}\n\n${r.content}` : r.content
-      if (r.toolCalls?.length) {
-        last.tools = [
-          ...(last.tools ?? []),
-          ...r.toolCalls.map((t) => ({
-            name: t.name,
-            args: JSON.stringify(t.arguments),
-            result: t.result?.slice(0, 800)
-          }))
-        ]
-      }
-    }
-  }
-  return items
-}
-
 export const useAiChats = create<State>((set, get) => {
   const patch = (key: string, fn: (t: ChatThread) => ChatThread): void =>
     set((s) => ({ threads: { ...s.threads, [key]: fn(s.threads[key] ?? EMPTY_THREAD) } }))
 
+  const finish = (key: string): void => {
+    offs.get(key)?.()
+    offs.delete(key)
+    patch(key, (t) => ({
+      ...t,
+      running: false,
+      approval: null,
+      items: updateLast(t.items, (a) => ({ ...a, parts: settle(a.parts) }))
+    }))
+  }
+
   const handleEvent = (key: string, ev: AiStreamEvent): void => {
-    if (ev.type === 'text') {
+    if (ev.type === 'approval_request') {
       patch(key, (t) => ({
         ...t,
-        items: updateLast(t.items, (a) => ({ ...a, text: a.text + ev.delta }))
+        approval: { callId: ev.callId, command: ev.command, danger: ev.danger, preview: ev.preview }
       }))
-    } else if (ev.type === 'tool_call') {
-      patch(key, (t) => ({
-        ...t,
-        items: updateLast(t.items, (a) => ({
-          ...a,
-          tools: [...(a.tools ?? []), { name: ev.call.name, args: JSON.stringify(ev.call.arguments) }]
-        }))
-      }))
-    } else if (ev.type === 'tool_result') {
-      patch(key, (t) => ({
-        ...t,
-        items: updateLast(t.items, (a) => {
-          const tools = [...(a.tools ?? [])]
-          if (tools.length) tools[tools.length - 1] = { ...tools[tools.length - 1], result: ev.result.slice(0, 800) }
-          return { ...a, tools }
-        })
-      }))
-    } else if (ev.type === 'approval_request') {
-      patch(key, (t) => ({
-        ...t,
-        approval: {
-          callId: ev.callId,
-          command: ev.command,
-          danger: ev.danger,
-          preview: ev.preview
-        }
-      }))
-    } else if (ev.type === 'guard_blocked') {
-      // guard บล็อคไปแล้ว ไม่ต้องถามผู้ใช้ — แค่บอกให้รู้ว่าเกิดอะไรขึ้น
-      patch(key, (t) => ({
-        ...t,
-        items: updateLast(t.items, (a) => ({
-          ...a,
-          text: `${a.text}\n\n🛡️ ${translate('ถูกบล็อคโดยตัวกรอง', useLang.getState().lang)}: ${ev.reasons.join(' · ')}\n\`${ev.command}\``
-        }))
-      }))
-    } else if (ev.type === 'done' || ev.type === 'error') {
-      if (ev.type === 'error') {
-        patch(key, (t) => ({
-          ...t,
-          items: updateLast(t.items, (a) => ({ ...a, text: a.text + `\n\n⚠️ ${ev.message}` }))
-        }))
-      }
-      patch(key, (t) => ({ ...t, running: false, approval: null }))
-      offs.get(key)?.()
-      offs.delete(key)
+      return
     }
+    if (ev.type !== 'done') {
+      patch(key, (t) => ({
+        ...t,
+        // call นี้จบไปแล้ว (เช่น CLI เลิกรอ) → การ์ดอนุมัติของมันใช้ไม่ได้อีก
+        approval: ev.type === 'tool_result' && t.approval?.callId === ev.callId ? null : t.approval,
+        items: updateLast(t.items, (a) => ({ ...a, parts: applyEvent(a.parts, ev) }))
+      }))
+    }
+    if (ev.type === 'done' || ev.type === 'error') finish(key)
   }
 
   return {
@@ -206,9 +143,7 @@ export const useAiChats = create<State>((set, get) => {
     cancel: (key) => {
       const rid = get().threads[key]?.requestId
       if (rid) window.api.ai.cancel(rid)
-      offs.get(key)?.()
-      offs.delete(key)
-      patch(key, (t) => ({ ...t, running: false }))
+      finish(key) // รวมถึงปิดการ์ดอนุมัติที่ค้างอยู่
     },
     send: async (key, sessionId, opts) => {
       const cur = get().threads[key] ?? EMPTY_THREAD
@@ -221,19 +156,24 @@ export const useAiChats = create<State>((set, get) => {
         running: true,
         requestId,
         approval: null,
-        items: [...t.items, { role: 'user', text: message }, { role: 'assistant', text: '' }]
+        items: [...t.items, { role: 'user', parts: [{ type: 'text', text: message }] }, { role: 'assistant', parts: [] }]
       }))
       const off = window.api.ai.onStream(requestId, (ev) => handleEvent(key, ev))
       offs.set(key, off)
-      await window.api.ai.chat({
+      try {
+        await window.api.ai.chat({
         requestId,
         sessionId,
         provider: opts.provider,
         model: opts.model,
         mode: opts.mode,
         webSearch: opts.webSearch,
-        message
-      })
+          message
+        })
+      } catch (e) {
+        // ส่งไม่ถึง main เลย → อย่าปล่อยให้หมุนค้าง
+        handleEvent(key, { type: 'error', message: e instanceof Error ? e.message : String(e) })
+      }
     }
   }
 })

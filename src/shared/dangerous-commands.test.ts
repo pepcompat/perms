@@ -6,6 +6,8 @@ describe('matchDangerous — ต้องจับคำสั่งอันต
     'rm -rf /',
     'rm -rf ~/data',
     'rm -fr node_modules',
+    'rm -rfv /srv/x',
+    'rm -v -r -f /srv/x',
     'sudo rm -Rf /var/www',
     'rm -r -f /tmp/x',
     'rm --recursive --force /srv',

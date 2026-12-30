@@ -5,13 +5,14 @@
 
 /** rm ที่ทั้ง recursive และ force (rm -rf / -fr / -r -f / --recursive --force) */
 function rmRecursiveForce(cmd: string): boolean {
-  // แฟลกรวมกลุ่มเดียวที่มีทั้ง r/R และ f (เช่น -rf, -fr, -Rf, -xrf)
-  if (/\brm\b[^;|&\n]*?\s-[a-z]*[rR][a-z]*f\b/i.test(cmd)) return true
-  if (/\brm\b[^;|&\n]*?\s-[a-z]*f[a-z]*[rR]\b/.test(cmd)) return true
-  // แฟลกแยก (สลับลำดับได้)
-  const hasR = /\brm\b[^;|&\n]*?\s(-[a-z]*[rR]\b|--recursive\b)/.test(cmd)
-  const hasF = /\brm\b[^;|&\n]*?\s(-[a-z]*f\b|--force\b)/i.test(cmd)
-  return hasR && hasF
+  // ดูแฟลกทีละตัว ไม่สนลำดับ/ตัวอื่นที่ปนมา (-rf, -fr, -rfv, -r -v -f, --recursive --force)
+  for (const m of cmd.matchAll(/\brm\b([^;|&\n]*)/g)) {
+    const flags = m[1].split(/\s+/).filter((t) => t.startsWith('-'))
+    const has = (short: RegExp, long: string): boolean =>
+      flags.some((t) => (t.startsWith('--') ? t === long : short.test(t)))
+    if (has(/r/i, '--recursive') && has(/f/i, '--force')) return true
+  }
+  return false
 }
 
 const RULES: { test: (c: string) => boolean; reason: string }[] = [
@@ -40,6 +41,9 @@ const RULES: { test: (c: string) => boolean; reason: string }[] = [
     reason: 'ปิด/รีบูตเครื่อง'
   }
 ]
+
+/** เหตุผลทั้งหมดที่เป็นไปได้ — ให้เทสต์เช็กว่ามีคำแปลครบ */
+export const DANGER_REASONS = RULES.map((r) => r.reason)
 
 /** คืนเหตุผล (ภาษาไทย) ถ้าคำสั่งเข้าข่ายอันตราย → null ถ้าปลอดภัย */
 export function matchDangerous(command: string): string | null {

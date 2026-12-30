@@ -109,6 +109,7 @@ export const IPC = {
   aiClear: 'ai:clear',
   aiCliStatus: 'ai:cli-status',
   aiCliEnable: 'ai:cli-enable',
+  aiCliModels: 'ai:cli-models',
   /** event main→renderer: `ai:stream:<requestId>` */
   aiStreamPrefix: 'ai:stream:',
 

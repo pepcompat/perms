@@ -6,7 +6,7 @@ import { join } from 'path'
 import { wrapWithCwd, splitCwdMarker } from './cwd-exec'
 
 /** รันแบบเดียวกับ exec ของ session (shell -c) แล้วแกะผล */
-function run(shell: string, command: string, cwd: string | null): { output: string; cwd: string | null; code: number } {
+function run(shell: string, command: string, cwd: string | null): { output: string; cwd: string | null; missing?: boolean; code: number } {
   try {
     const out = execFileSync(shell, ['-c', wrapWithCwd(command, cwd)], { encoding: 'utf8' })
     return { ...splitCwdMarker(out), code: 0 }
@@ -35,9 +35,17 @@ describe.each(shells)('wrapWithCwd ใน %s', (shell) => {
     expect(r.output).toBe('out\n')
   })
 
-  it('cwd ที่จำไว้หายไปแล้ว → ถอยไป home แทนที่จะพัง', () => {
-    const r = run(shell, 'pwd', '/nonexistent/perms-test')
-    expect(r.cwd).toBe(realpathSync(process.env.HOME!))
+  it('เข้าโฟลเดอร์ที่จำไว้ไม่ได้ → ไม่รันคำสั่ง (ห้ามไปรันใน home แทน)', () => {
+    const r = run(shell, 'echo SHOULD_NOT_RUN', '/nonexistent/perms-test')
+    expect(r).toMatchObject({ code: 126, missing: true, output: '', cwd: null })
+  })
+
+  it('output ที่มาช้ากว่า marker ไม่ปนเข้า cwd', () => {
+    const base = realpathSync(tmpdir())
+    const r = run(shell, '(sleep 0.3; echo late) & echo started', base)
+    expect(r.cwd).toBe(base)
+    expect(r.output).toContain('started')
+    expect(r.output).toContain('late')
   })
 })
 
